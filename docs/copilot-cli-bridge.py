@@ -440,7 +440,9 @@ def approve_vscode():
 
 def reply_vscode():
     """VS Code agentStop: the phone's text is returned as the prompt for Copilot's next turn."""
-    timeout = int(number("PHONEBOX_APPROVAL_TIMEOUT", DEFAULT_APPROVAL_TIMEOUT, 10, 300))
+    # PhoneBox's Reply from the phone timeout can be configured up to one hour; the hook must stay alive long enough
+    # for that card, while the server still enforces its own earlier deadline.
+    timeout = int(number("PHONEBOX_REPLY_TIMEOUT", 3600, 10, 3600))
     try:
         raw = sys.stdin.buffer.read(64 * 1024 + 1) if sys.stdin is not None and not sys.stdin.isatty() else b"{}"
         if len(raw) > 64 * 1024:

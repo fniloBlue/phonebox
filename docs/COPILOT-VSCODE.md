@@ -40,15 +40,15 @@ harness. Keep any existing hooks in other files; applicable hooks are combined. 
     ],
     "agentStop": [
       { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py finished-vscode --notify", "timeoutSec": 5 },
-      { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py reply-vscode", "timeoutSec": 135 }
+      { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py reply-vscode", "timeoutSec": 3605 }
     ],
     "notification": [
       { "type": "command", "matcher": "permission_prompt|elicitation_dialog",
         "command": "python3 ~/.copilot/hooks/phonebox-bridge.py attention-vscode --notify", "timeoutSec": 5 }
     ],
     "preToolUse": [
-      { "type": "command", "matcher": "Bash|PowerShell|Edit|Create|Read",
-        "command": "python3 ~/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 135 }
+      { "type": "command", "matcher": "bash|powershell|edit|create|view",
+        "command": "python3 ~/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 305 }
     ]
   }
 }
@@ -69,8 +69,8 @@ To remove all status reporting too, remove the other entries. Restart the VS Cod
 On Windows, replace the command strings with PowerShell paths, for example:
 
 ```json
-{ "type": "command", "matcher": "Bash|PowerShell|Edit|Create|Read",
-  "powershell": "python $HOME/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 135 }
+{ "type": "command", "matcher": "bash|powershell|edit|create|view",
+  "powershell": "python $HOME/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 305 }
 ```
 
 For a host running PhoneBox, the bridge uses `http://127.0.0.1:8765`. A second computer can use the PhoneBox HTTPS
