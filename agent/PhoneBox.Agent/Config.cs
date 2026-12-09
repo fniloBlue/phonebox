@@ -46,6 +46,7 @@ public sealed class AgentConfig
     public LanConfig Lan { get; set; } = new();
     public UpdateConfig Updates { get; set; } = new();
     public ClaudeConfig Claude { get; set; } = new();
+    public CopilotConfig Copilot { get; set; } = new();
     /// <summary>Symbols for the Stocks widget watchlist.</summary>
     public List<string> Stocks { get; set; } = [];
     /// <summary>WorkBuddy sessions and phone approvals (off by default).</summary>
@@ -548,6 +549,12 @@ public sealed class ClaudeConfig
     /// <summary>Other Claude Code config folders (CLAUDE_CONFIG_DIR) whose sign-ins get a quota card each, next to
     /// ~/.claude. Read only, like the default one. Paths stay on this computer; the phone only sees the labels.</summary>
     public ClaudeCredentialDir[] ExtraCredentialDirs { get; set; } = [];
+}
+
+public sealed class CopilotConfig
+{
+    /// <summary>At the end of a VS Code Copilot turn, let a typed phone reply become its next instruction (off by default).</summary>
+    public bool ReplyOnStop { get; set; }
 }
 
 public sealed class ClaudeCredentialDir

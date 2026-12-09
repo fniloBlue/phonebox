@@ -717,6 +717,10 @@ phone, without an answer, or when you type in the terminal first, the turn ends 
 the phone** is on, and only when Claude Code passes it to the hook. A reply is an instruction like one typed in the
 terminal: Claude Code runs the tools it needs under the session's own permission mode.
 
+VS Code Copilot has its own **Reply from the phone when VS Code Copilot finishes a turn** switch in **AI coding agent
+permission prompts**. It uses Copilot's `agentStop` hook and sends your typed reply back as the next instruction under
+that session's permission rules.
+
 With other Claude Code accounts set up (the folders under **Other Claude Code accounts**), *Install hook* and *Remove
 hook* also write the `settings.json` of each of those folders that exists, with the same backup. The settings list
 those files under the button before you press it, and a folder that doesn't exist is skipped, never created. Remove

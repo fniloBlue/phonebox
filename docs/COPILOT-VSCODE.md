@@ -2,8 +2,8 @@
 
 PhoneBox can show Copilot session status, ask your paired phone to approve or deny a tool call, and send a typed reply
 back as Copilot's next instruction in VS Code. It uses the Copilot harness hooks and PhoneBox approval cards. Tool
-approval uses **Settings → AI coding agent permission prompts → Ask on the phone**. Phone replies use **Reply from the
-phone when Claude Code or Copilot finishes a turn**.
+approval uses **Settings → AI coding agent permission prompts → Ask on the phone**. Phone replies use the separate
+**Reply from the phone when VS Code Copilot finishes a turn** option in the same section.
 
 ## What to expect
 

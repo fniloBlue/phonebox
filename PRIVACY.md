@@ -148,10 +148,10 @@ Last updated: 2026-11-26 (PhoneBox 0.9.30).
   computer. With the switch off the agent refuses the request and no prompt or reply text is sent.
 - **Reply from the phone** (off by default): Claude Code's `Stop` hook and Copilot's `agentStop` hook send the agent,
   on `127.0.0.1` only, the end of each turn: the session id and folder. Claude's last reply is included only when
-  "Show the conversation on the phone" is also on; Copilot's response text is not sent. With the reply option off the
-  agent drops the hook input at once and shows no card. With Settings › General › "Reply from the phone when Claude
-  Code or Copilot finishes a turn" on, the phone gets a card with the project. What you type goes from the paired
-  phone to the agent and back to the corresponding coding agent as its next instruction, on this computer only.
+  "Show the conversation on the phone" is also on; Copilot's response text is not sent. The two reply switches are
+  separate: "Reply from the phone when Claude Code finishes a turn" and "Reply from the phone when VS Code Copilot
+  finishes a turn." The phone gets a card with the project only for the agent whose switch is on. What you type goes
+  from the paired phone to the agent and back to that coding agent as its next instruction, on this computer only.
   Nothing is stored or logged.
 - **Answer Claude Code's questions** (off by default): with Settings › General › "Answer Claude Code's questions on
   the phone" on, a Claude Code question (the `AskUserQuestion` tool, through the permission hook) that has one question

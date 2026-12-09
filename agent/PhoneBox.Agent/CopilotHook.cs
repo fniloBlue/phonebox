@@ -38,7 +38,7 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
     public async Task<object?> HandleStopAsync(JsonElement input, CancellationToken aborted)
     {
         var c = cfg.Get().Claude;
-        if (!c.ReplyOnStop) return null;
+        if (!cfg.Get().Copilot.ReplyOnStop) return null;
         if (c.OnlyWhenAway && Idle.Seconds() < 60) { approvals.Skipped("Copilot (VS Code)", "the computer is in use (Only when I am away)"); return null; }
         var reply = await ClaudeHook.AskReplyAsync(input, c, approvals, sessions, aborted,
             "Copilot (VS Code)", "Copilot finished: reply", "github-copilot-vscode:");
