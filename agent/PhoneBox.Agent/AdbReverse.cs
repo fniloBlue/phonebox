@@ -760,7 +760,11 @@ public sealed class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log, AgentEn
 
     private ScreenSynchronizer? _screenSync;
     private ScreenSynchronizer ScreenSync => LazyInitializer.EnsureInitialized(ref _screenSync,
-        () => new ScreenSynchronizer(MacSessionLock.IsLocked, ApplyScreenAsync));
+        () => new ScreenSynchronizer(MacSessionLock.IsLocked, ApplyScreenAsync, () =>
+        {
+            var display = cfg.Get().Display;
+            return display.Standby == "off" ? 0 : display.StandbyGraceSec;
+        }));
 
     public Task<bool> SyncSessionAsync(CancellationToken ct, bool force = false) => ScreenSync.ReconcileAsync(_devices, ct, force);
     public Task ResetSessionAsync(CancellationToken ct) => ScreenSync.ResetAsync(ct);
@@ -1279,7 +1283,8 @@ public sealed class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log, AgentEn
         if (!_oldApp.Add(d)) return;
         log.LogWarning("{Device}: the PhoneBox app on the phone is too old for this agent's USB connection; update it from the settings page", d);
         // it can't report its version over USB any more, so the update check takes it from here
-        if (UsbLink.ParseVersionName(dump) is { } version) UpdateService.AppVersion ??= version;
+        if (UsbLink.ParseVersionName(dump) is { } version && UpdateService.AppVersion is null)
+            UpdateService.ReportAppVersion(d, version);
     }
 
     private bool KeyAskedRecently(string d, long window) =>

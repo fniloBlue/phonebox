@@ -41,6 +41,15 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
 
     /// <summary>Android app version reported by the Android client.</summary>
     public static volatile string? AppVersion;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AppVersionsByDevice = new(StringComparer.Ordinal);
+
+    public static void ReportAppVersion(string? device, string version)
+    {
+        AppVersion = version;
+        if (!string.IsNullOrWhiteSpace(device)) AppVersionsByDevice[device] = version;
+    }
+
+    internal static void ForgetAppVersion(string device) => AppVersionsByDevice.TryRemove(device, out _);
 
     public static bool RunningInstalled => SameFolder(AppContext.BaseDirectory, InstallDir);
 
@@ -83,17 +92,23 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
 
     /// <summary>A phone whose app update to the latest release failed has not had a successful retry yet.</summary>
     private bool PhoneRetryPending => _latest?.Version is { } latest && _phoneRetryFor == latest
-        && _phoneRetry.Any(cfg.Get().UsesUsbDevice);
+        && _phoneRetry.Any(serial => cfg.Get().UsesUsbDevice(serial)
+            && (!AppVersionsByDevice.TryGetValue(serial, out var installed)
+                || !Version.TryParse(installed.Split('-')[0], out _) || Newer(latest, installed)));
 
     public UpdateStatus Status(bool includeAndroid = true)
     {
         var latest = _latest?.Version;
         var appVersion = includeAndroid ? AppVersion : null;
+        var retryPending = PhoneRetryPending;
+        var error = _error;
+        if (!retryPending && error?.StartsWith("phone update failed", StringComparison.OrdinalIgnoreCase) == true)
+            error = null; // that phone later reported a version at least as new as the failed release
         return new UpdateStatus(AppPaths.Version, appVersion, latest, _latest?.Url,
             latest is not null && Newer(latest, AppPaths.Version) && (RunningInBundle ? _latest!.AgentDmg : _latest!.AgentZip) is not null,
             includeAndroid && latest is not null && _latest!.Apk is not null
-                && (appVersion is not null && Newer(latest, appVersion) || PhoneRetryPending),
-            _lastCheck, _state, _error);
+                && (appVersion is not null && Newer(latest, appVersion) || retryPending),
+            _lastCheck, _state, error);
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -469,6 +484,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 if (AppCurrentOn(dump, _latest.Version))
                 {
                     updated++;
+                    ReportAppVersion(serial, _latest.Version);
                     _phoneFailures.TryRemove(serial, out _);
                     log.LogInformation("phone app on {Serial} is already {Version}", serial, _latest.Version);
                     continue;
@@ -502,6 +518,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 continue;
             }
             updated++;
+            ReportAppVersion(serial, _latest.Version);
             _phoneFailures.TryRemove(serial, out _);
             log.LogInformation("phone app on {Serial} updated to {Version}", serial, _latest.Version);
             try { await Run(adbExe, ["-s", serial, "shell", "am", "start", "-n", AdbReverse.PanelActivity], ct); }

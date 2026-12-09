@@ -390,52 +390,20 @@ def approve():
 
 
 def approve_vscode():
-    """VS Code preToolUse: {} preserves VS Code's normal permission flow unless the phone answered."""
-    req = dest = None
-    registered = False
-    answered = False
-    def mark_registered():
-        nonlocal registered
-        registered = True
-    try:
-        if setting("PHONEBOX_APPROVAL_MODE", "all").lower() == "off":
-            return {}
-        for name in ("SIGTERM", "SIGHUP"):
-            if hasattr(signal, name):
-                signal.signal(getattr(signal, name), on_signal)
-        raw = sys.stdin.buffer.read(1 << 20) if sys.stdin is not None and not sys.stdin.isatty() else b""
-        event = json.loads(raw.decode("utf-8-sig"))
-        timeout = number("PHONEBOX_APPROVAL_TIMEOUT", DEFAULT_APPROVAL_TIMEOUT, 10, 300)
-        interval = number("PHONEBOX_APPROVAL_POLL_INTERVAL", 1, 0.2, 10)
-        deadline = time.monotonic() + timeout
-        req = build_request(event, make_redactor(), timeout, "github-copilot-vscode")
-        dest = target()
-        if setting("PHONEBOX_APPROVAL_PUSH", "true").lower() not in ("0", "false", "no", "off"):
-            try:
-                post(dest, "/api/notify", {"title": TITLE + " – Approval required", "level": "warn",
-                                           "text": "Copilot in VS Code is requesting permission to execute:\n" + summary(req)})
-            except (BridgeError, OSError, ValueError, http.client.HTTPException):
-                pass
-        result = wait_for_decision(dest, req, deadline, interval, mark_registered)
-        registered = True
-        answered = True
-        if result is None:
-            return {}
-        if result.get("behavior") == "allow":
-            return {"permissionDecision": "allow"}
-        return {"permissionDecision": "deny", "permissionDecisionReason": result.get("message") or TIMEOUT_MESSAGE}
-    except Expired:
-        return {"permissionDecision": "deny", "permissionDecisionReason": TIMEOUT_MESSAGE} if registered else {}
-    except Terminated:
-        return {"permissionDecision": "deny", "permissionDecisionReason": "Approval was interrupted. Automatically rejected by PhoneBox."} if registered else {}
-    except Exception as e:
-        print(f"copilot-cli-bridge: {e}", file=sys.stderr)
-        if registered:
-            return {"permissionDecision": "deny", "permissionDecisionReason": "PhoneBox could not verify an approval: the request was rejected."}
-        return {}
-    finally:
-        if req is not None and dest is not None and not answered:
-            cancel(dest, req)
+    """Legacy VS Code hook: never gate a tool call through PhoneBox."""
+    # PhoneBox is an attention channel for VS Code. Its permission mode belongs to VS Code, and
+    # even a stale preToolUse entry must not pause the agent or create an approval card.
+    return {}
+
+
+def is_subagent_event(event):
+    """Copilot can run agent-scoped stop hooks for subagents as they finish."""
+    if not isinstance(event, dict):
+        return False
+    name = str(event.get("hook_event_name") or event.get("hookEventName") or event.get("event") or "").lower()
+    return name in ("subagentstop", "subagent_stop") or any(
+        event.get(key) for key in ("agent_id", "agent_type", "agentId", "agentType")
+    )
 
 
 def reply_vscode():
@@ -447,8 +415,11 @@ def reply_vscode():
         raw = sys.stdin.buffer.read(64 * 1024 + 1) if sys.stdin is not None and not sys.stdin.isatty() else b"{}"
         if len(raw) > 64 * 1024:
             raise BridgeError("hook input exceeds 64 KB")
+        event = json.loads(raw.decode("utf-8-sig"))
+        if is_subagent_event(event):
+            return 0
         dest = target()
-        status, result = send(dest, "POST", "/api/hooks/copilot/stop", json.loads(raw.decode("utf-8-sig")), timeout + 5)
+        status, result = send(dest, "POST", "/api/hooks/copilot/stop", event, timeout + 5)
         if status >= 300:
             raise BridgeError(f"POST /api/hooks/copilot/stop answered HTTP {status}")
         sys.stdout.write(json.dumps(result if isinstance(result, dict) else {}) + "\n")
@@ -477,11 +448,16 @@ def main(argv):
     args = [a[:-7] if a.endswith("-vscode") else a for a in argv if a not in ("--notify", "--check")]
     check, notify = "--check" in argv, "--notify" in argv
     try:
-        # inside the try: a hook whose stdin cannot be read still stays silent and exits 0
-        if sys.stdin is not None and not sys.stdin.isatty():
-            sys.stdin.buffer.read()
         if len(args) != 1 or args[0] not in STATES:
             raise BridgeError("usage: copilot-cli-bridge.py working|finished|attention [--notify] [--check] | approve")
+        # A scoped stop hook can run once for each subagent. Keep those finishes out of PhoneBox;
+        # only a top-level agent's finish is useful to the user.
+        if args[0] == "finished" and vscode and sys.stdin is not None and not sys.stdin.isatty():
+            raw = sys.stdin.buffer.read(64 * 1024 + 1)
+            if len(raw) <= 64 * 1024 and is_subagent_event(json.loads(raw.decode("utf-8-sig"))):
+                return 0
+        elif sys.stdin is not None and not sys.stdin.isatty():
+            sys.stdin.buffer.read()
         push_key = setting("PHONEBOX_PUSH_KEY", "copilot")
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", push_key):
             raise BridgeError("PHONEBOX_PUSH_KEY may only use letters, digits, '.', '_' and '-' (up to 64)")

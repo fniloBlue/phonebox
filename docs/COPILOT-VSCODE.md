@@ -1,21 +1,18 @@
 # GitHub Copilot in VS Code
 
-PhoneBox can show Copilot session status, ask your paired phone to approve or deny a tool call, and send a typed reply
-back as Copilot's next instruction in VS Code. It uses the Copilot harness hooks and PhoneBox approval cards. Tool
-approval uses **Settings → AI coding agent permission prompts → Ask on the phone**. Phone replies use the separate
-**Reply from the phone when VS Code Copilot finishes a turn** option in the same section.
+PhoneBox mirrors Copilot session status and alerts your paired phone for configured permission or elicitation events.
+VS Code remains the only authority for tool permissions; PhoneBox does not gate tool calls. Optional reply cards can be
+enabled separately, but are off by default because a finished turn does not require user action.
 
 ## What to expect
 
-`preToolUse` runs before every tool call that matches the configured matcher, so each matching call waits for a phone
-decision while phone approval is enabled. VS Code does not provide a hook that
-fires only when its own permission dialog would otherwise appear. When phone approval is enabled and the phone is
-connected, each matching call waits for one Allow or Deny decision on the phone. Choose a narrow matcher if you do not
-want every tool call to wait. A phone approval applies to that call only.
+The user-scoped hook configuration below does not include `preToolUse`, so it cannot pause or approve commands, edits, or
+other tools. VS Code's selected permission mode (for example **Allow all**) controls those actions. The `notification`
+hook asks PhoneBox to alert on VS Code `permission_prompt` and `elicitation_dialog` events. Whether every kind of
+interactive question, including scope decisions, emits one of these events still needs verification.
 
-If PhoneBox is disabled, unavailable, or has no connected phone, the hook returns an empty object and VS Code continues
-with its ordinary permission flow. If a request was delivered to the phone and no decision arrives before its timeout,
-that tool call is denied. The hook never turns an unanswered request into an approval.
+If PhoneBox is unavailable or the phone is disconnected, VS Code still controls and continues its normal permission
+flow. PhoneBox notifications do not change the tool decision.
 
 ## Install the bridge
 
@@ -38,40 +35,34 @@ harness. Keep any existing hooks in other files; applicable hooks are combined. 
     "userPromptSubmitted": [
       { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py working-vscode", "timeoutSec": 5 }
     ],
-    "agentStop": [
-      { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py finished-vscode --notify", "timeoutSec": 5 },
-      { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py reply-vscode", "timeoutSec": 3605 }
-    ],
     "notification": [
       { "type": "command", "matcher": "permission_prompt|elicitation_dialog",
         "command": "python3 ~/.copilot/hooks/phonebox-bridge.py attention-vscode --notify", "timeoutSec": 5 }
-    ],
-    "preToolUse": [
-      { "type": "command", "matcher": "bash|powershell|edit|create|view",
-        "command": "python3 ~/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 305 }
     ]
   }
 }
 ```
 
-The status hooks send only a status value to PhoneBox: Working, Turn finished, or Needs attention. The `agentStop`
-`reply-vscode` hook shows a text card when the setting is on; the typed answer becomes the prompt for the next Copilot
-turn. Tap Done or let it time out to finish without another instruction. A phone reply is an instruction Copilot may
-act on, so tool permissions still apply. The `preToolUse`
-hook sends a redacted tool name, selected arguments, working directory, and session ID so the phone can show the request.
-Prompts, conversation transcripts, environment variables, and tool results are not sent. Secret-looking argument names
-and common credential patterns are redacted. Review tool arguments before enabling remote approval for a matcher.
+The `userPromptSubmitted` hook updates status in PhoneBox. The `notification` hook alerts only on the configured
+permission/elicitation events; it does not decide or approve a tool call. Prompts, conversation transcripts, and tool
+results are not sent to PhoneBox by these hooks.
 
-To disable only phone approval, remove the `preToolUse` entry or turn off **Ask on the phone** in PhoneBox settings.
-To disable phone replies, remove the `reply-vscode` entry or turn off the reply setting.
-To remove all status reporting too, remove the other entries. Restart the VS Code Copilot session after changing hooks.
+### Optional phone replies
 
-On Windows, replace the command strings with PowerShell paths, for example:
+To show a card after every completed Copilot turn and send a typed answer as the next instruction, add this hook and
+turn on **Reply from the phone when VS Code Copilot finishes a turn** in PhoneBox settings:
 
 ```json
-{ "type": "command", "matcher": "bash|powershell|edit|create|view",
-  "powershell": "python $HOME/.copilot/hooks/phonebox-bridge.py approve-vscode", "timeoutSec": 305 }
+"agentStop": [
+  { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py reply-vscode", "timeoutSec": 3605 }
+]
 ```
+
+This card is optional and does not gate tool execution. To remove status reporting or attention alerts, remove their
+respective entries. Restart the VS Code Copilot session after changing hooks.
+
+The bridge ignores `agentStop` payloads that identify a subagent, so an agent-scoped stop hook does not create a
+PhoneBox finished/reply card for every worker. The top-level turn can still create the optional reply card when enabled.
 
 For a host running PhoneBox, the bridge uses `http://127.0.0.1:8765`. A second computer can use the PhoneBox HTTPS
 webhook endpoint and its certificate pin and webhook key; see [Copilot CLI setup](COPILOT-CLI.md#3-connect-it-to-phonebox)

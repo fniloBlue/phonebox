@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.11.1 — 2026-12-09
+
+- **VS Code Copilot on the phone**: show permission requests, send replies from PhoneBox and display Copilot quota usage.
+- **Android standby after host loss**: default to a five-minute grace period when the PhoneBox agent stops answering; a live agent can apply the saved display settings, including the macOS lock grace period.
+- **macOS**: tolerate short lock-state transitions before sleeping the panel.
+- **Updates**: clear a stale phone-install failure once that same phone reports an app version newer than the release.
+
 ## 0.11.0 — 2026-12-09
 
 - **Custom fonts (#1405, #1495, [enesoglu](https://github.com/enesoglu))**: upload a TTF, OTF or WOFF2 file up to 4 MB

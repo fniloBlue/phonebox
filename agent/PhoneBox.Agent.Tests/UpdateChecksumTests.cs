@@ -321,6 +321,11 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
             Assert.NotNull(svc.Status().Error);
             Assert.True(svc.Status().AppUpdate);
 
+            // This same phone later came back reporting a newer local build; the old failed-install badge must clear.
+            UpdateService.ReportAppVersion("SER1", ver);
+            Assert.False(svc.Status().AppUpdate);
+            Assert.Null(svc.Status().Error);
+
             File.WriteAllText(modePath, "ok");
             await svc.ApplyAsync();
             Assert.Null(svc.Status().Error);
@@ -355,6 +360,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         }
         finally
         {
+            UpdateService.ForgetAppVersion("SER1");
             UpdateService.AppVersion = prevAppVer;
             Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, prevLastSeen);
             try { Directory.Delete(dir, true); } catch { }

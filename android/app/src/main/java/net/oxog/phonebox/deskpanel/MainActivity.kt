@@ -140,7 +140,9 @@ class MainActivity : Activity(), SensorEventListener {
     // but a panel, that is a battery problem. Here the hold is released when the computer is judged absent and
     // retaken the moment it answers again, which lights the panel again without a touch. Android's own screen-off
     // timeout does the actual sleeping: a normal app cannot force the display off, it can only stop insisting
-    // that it stays on.
+    // that it stays on. The APK starts in data standby with a five-minute grace period so this still works if the
+    // computer is already off before it can send its display settings. A live agent can override those defaults
+    // with the user's saved settings.
     //
     // display.standby = "off" | "power" | "data", where off is exactly today's behaviour and the default, so no
     // existing desk changes. "power" watches the USB charge state; "data" watches whether the agent still
@@ -151,8 +153,8 @@ class MainActivity : Activity(), SensorEventListener {
     // roll it back when their port loses power); it only speeds the wake, about a second after the host
     // kernel enumerates the phone, beside the agent's own KEYCODE_WAKEUP on reconnect.
 
-    @Volatile private var standbyMode = "off"
-    @Volatile private var standbyGraceMs = 30_000L
+    @Volatile private var standbyMode = "data"
+    @Volatile private var standbyGraceMs = 300_000L
     @Volatile private var standbyAgentDataAt = 0L   // elapsedRealtime of the agent's last answer, either transport
     @Volatile private var standbyUsbLink = false    // an enumerated USB data link proves that computer is running
     @Volatile private var standbyPlugged = true     // USB charge state: the "power" criterion, and probe timing
