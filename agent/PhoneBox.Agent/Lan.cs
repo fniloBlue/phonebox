@@ -204,6 +204,7 @@ public static class Lan
     private static bool IsCopilotBridge(PathString path)
     {
         if (path == CopilotApprovals.Endpoint) return true;
+        if (path == CopilotApprovals.StopEndpoint) return true;
         if (!path.StartsWithSegments(CopilotApprovals.Endpoint, out var rest)) return false;
         var id = rest.Value![1..];
         return id.Length > 0 && !id.Contains('/') && !id.Equals("history", StringComparison.OrdinalIgnoreCase);

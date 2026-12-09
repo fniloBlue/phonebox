@@ -1375,6 +1375,12 @@ app.MapPost(CopilotApprovals.Endpoint, async (HttpRequest req, CopilotApprovals 
     var (status, result) = copilot.Create(body);
     return Results.Json(result, statusCode: status);
 });
+app.MapPost(CopilotApprovals.StopEndpoint, async (HttpRequest req, CopilotApprovals copilot) =>
+{
+    if (await CopilotApprovals.ReadBody(req) is not { } body) return Results.BadRequest(new { error = "the body must be JSON of at most 64 KB" });
+    var result = await copilot.HandleStopAsync(body, req.HttpContext.RequestAborted);
+    return Results.Json(result ?? (object)new { });
+});
 app.MapGet(CopilotApprovals.Endpoint + "/history", (CopilotApprovals copilot) => Results.Json(new { items = copilot.History() }));
 app.MapGet(CopilotApprovals.Endpoint + "/{id}", (string id, string? session, CopilotApprovals copilot) =>
     copilot.Get(id, session) is { } state ? Results.Json(state) : Results.NotFound());

@@ -18,6 +18,7 @@ namespace PhoneBox.Agent;
 public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions, ILogger<CopilotApprovals> log)
 {
     public const string Endpoint = "/api/hooks/copilot/permission";
+    public const string StopEndpoint = "/api/hooks/copilot/stop";
     public const string Source = "Copilot CLI";
     internal const int MaxPending = 20;
     internal const int MaxEntries = 200;
@@ -32,6 +33,17 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
     /// <summary>The bridge polls every second; one that has been silent this long is gone (the user answered in the
     /// terminal and Copilot CLI ended it), and its card leaves the phone.</summary>
     internal int StaleAfterMs = 15_000;
+
+    /// <summary>At agentStop, offers a phone text card; its answer becomes the next Copilot instruction.</summary>
+    public async Task<object?> HandleStopAsync(JsonElement input, CancellationToken aborted)
+    {
+        var c = cfg.Get().Claude;
+        if (!c.ReplyOnStop) return null;
+        if (c.OnlyWhenAway && Idle.Seconds() < 60) { approvals.Skipped("Copilot (VS Code)", "the computer is in use (Only when I am away)"); return null; }
+        var reply = await ClaudeHook.AskReplyAsync(input, c, approvals, sessions, aborted,
+            "Copilot (VS Code)", "Copilot finished: reply", "github-copilot-vscode:");
+        return reply is null ? null : new { decision = "block", reason = reply };
+    }
 
     private sealed class Entry(string id, string session, string tool, string source, long createdAt, long expiresAt)
     {

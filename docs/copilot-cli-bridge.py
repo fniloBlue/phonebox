@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-GitHub Copilot CLI -> PhoneBox: shows whether a Copilot CLI session is working, has finished its turn or needs your
-attention, through the webhook API. Copilot CLI runs it from its hooks; see docs/COPILOT-CLI.md.
+GitHub Copilot CLI and VS Code Copilot -> PhoneBox: reports agent status, sends tool approvals, and can route a typed
+phone reply back to Copilot through the webhook API. See docs/COPILOT-CLI.md and docs/COPILOT-VSCODE.md.
 
     copilot-cli-bridge.py working|finished|attention [--notify] [--check]
-    copilot-cli-bridge.py approve|approve-vscode
+    copilot-cli-bridge.py working-vscode|finished-vscode|attention-vscode [--notify] [--check]
+    copilot-cli-bridge.py approve|approve-vscode|reply-vscode
 
     --notify   also show a notification on the phone
     --check    for trying it by hand: report what happened and exit 1 on failure (hooks stay silent and exit 0)
@@ -437,6 +438,24 @@ def approve_vscode():
             cancel(dest, req)
 
 
+def reply_vscode():
+    """VS Code agentStop: the phone's text is returned as the prompt for Copilot's next turn."""
+    timeout = int(number("PHONEBOX_APPROVAL_TIMEOUT", DEFAULT_APPROVAL_TIMEOUT, 10, 300))
+    try:
+        raw = sys.stdin.buffer.read(64 * 1024 + 1) if sys.stdin is not None and not sys.stdin.isatty() else b"{}"
+        if len(raw) > 64 * 1024:
+            raise BridgeError("hook input exceeds 64 KB")
+        dest = target()
+        status, result = send(dest, "POST", "/api/hooks/copilot/stop", json.loads(raw.decode("utf-8-sig")), timeout + 5)
+        if status >= 300:
+            raise BridgeError(f"POST /api/hooks/copilot/stop answered HTTP {status}")
+        sys.stdout.write(json.dumps(result if isinstance(result, dict) else {}) + "\n")
+    except (BridgeError, OSError, ValueError, http.client.HTTPException) as e:
+        print(f"copilot-cli-bridge: {e}", file=sys.stderr)
+        sys.stdout.write("{}\n")
+    return 0
+
+
 def main(argv):
     if argv == ["approve"]:
         # exactly one JSON object on stdout and nothing else; diagnostics go to stderr
@@ -450,7 +469,10 @@ def main(argv):
         sys.stdout.write(json.dumps(result) + "\n")
         sys.stdout.flush()
         return 0
-    args = [a for a in argv if a not in ("--notify", "--check")]
+    if argv == ["reply-vscode"]:
+        return reply_vscode()
+    vscode = any(a.endswith("-vscode") for a in argv if not a.startswith("--"))
+    args = [a[:-7] if a.endswith("-vscode") else a for a in argv if a not in ("--notify", "--check")]
     check, notify = "--check" in argv, "--notify" in argv
     try:
         # inside the try: a hook whose stdin cannot be read still stays silent and exits 0
@@ -463,12 +485,13 @@ def main(argv):
             raise BridgeError("PHONEBOX_PUSH_KEY may only use letters, digits, '.', '_' and '-' (up to 64)")
         value, level = STATES[args[0]]
         dest = target()
-        state = {"title": TITLE, "value": value, "level": level}
+        title = "Copilot (VS Code)" if vscode else TITLE
+        state = {"title": title, "value": value, "level": level}
         if args[0] == "working":
             state["ttl"] = WORKING_TTL
         post(dest, "/api/push/" + push_key, state)
         if notify:
-            post(dest, "/api/notify", {"title": TITLE, "text": value, "level": level})
+            post(dest, "/api/notify", {"title": title, "text": value, "level": level})
     except (BridgeError, OSError, ValueError, http.client.HTTPException) as e:
         # A hook must never get in the way of Copilot CLI: when PhoneBox is not running, the hook just does nothing.
         if check:

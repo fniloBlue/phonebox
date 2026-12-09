@@ -68,22 +68,23 @@ public static class ClaudeHook
 
     /// <summary>Puts the reply card up and waits for it: the typed reply, or null without one (Done, no phone, the time
     /// ran out). The reply itself is never logged.</summary>
-    internal static async Task<string?> AskReplyAsync(JsonElement input, ClaudeConfig c, ApprovalStore approvals, SessionMonitor? sessions, CancellationToken aborted)
+    internal static async Task<string?> AskReplyAsync(JsonElement input, ClaudeConfig c, ApprovalStore approvals, SessionMonitor? sessions, CancellationToken aborted,
+        string source = "Claude Code", string? replyTitle = null, string sessionPrefix = "claude:")
     {
         if (input.ValueKind != JsonValueKind.Object) return null;
-        var sessionId = Str(input, "session_id") ?? "";
+        var sessionId = Str(input, "session_id") ?? Str(input, "sessionId") ?? "";
         if (sessionId.Length == 0) return null;
         var cwd = (Str(input, "cwd") ?? "").Trim();
-        var session = sessions?.Snapshot().FirstOrDefault(s => s.Id == "claude:" + sessionId);
+        var session = sessions?.Snapshot().FirstOrDefault(s => s.Id == sessionPrefix + sessionId);
         var project = session?.Name ?? ProjectName(cwd);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // Claude's last reply is the text Show the conversation guards, so it goes to the phone only with that switch on.
         // It comes from the hook's own input when Claude Code sends it; no file is read for it.
-        var last = c.ShareConversation ? Str(input, "last_assistant_message")?.Trim() : null;
+        var last = source == "Claude Code" && c.ShareConversation ? Str(input, "last_assistant_message")?.Trim() : null;
         var detail = last is { Length: > 0 } ? (last.Length > 3000 ? last[..3000] + "…" : last)
-            : "Claude Code finished its turn. Type what it should do next, or let this card go.";
-        var a = new Approval(ApprovalStore.NewId(), "Claude Code", sessionId, project, cwd.Length <= 1000 ? cwd : "…" + cwd[^999..],
-            ReplyTitle, detail, null, now, now + Math.Clamp(c.TimeoutSec, 10, 3600) * 1000L, "question", Custom: true, Reply: true);
+            : $"{source} finished its turn. Type what it should do next, or let this card go.";
+        var a = new Approval(ApprovalStore.NewId(), source, sessionId, project, cwd.Length <= 1000 ? cwd : "…" + cwd[^999..],
+            replyTitle ?? ReplyTitle, detail, null, now, now + Math.Clamp(c.TimeoutSec, 10, 3600) * 1000L, "question", Custom: true, Reply: true);
         var answer = await approvals.AskAsync(a, aborted);
         // Done completes the card with no answer (see ApprovalStore.Decide), so any text here is a reply, even "skip"
         return answer is { Length: > 0 } ? answer : null;
