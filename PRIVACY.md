@@ -121,6 +121,14 @@ Last updated: 2026-11-26 (PhoneBox 0.9.30).
   load comes from the GPU usage counters in other processes' `/proc/<pid>/fdinfo` (the counters only, nothing those
   programs draw or compute); processes of other users are read only when Linux allows the agent to read them (normally
   as root or with `CAP_SYS_PTRACE`).
+- **Copilot in VS Code phone approvals** (off unless you enable *Ask on the phone* and install the `preToolUse` hook):
+  the hook runs before every tool call matching its configured matcher, including calls VS Code might otherwise allow
+  without showing a permission dialog. Each matching call waits for one phone decision. The hook sends the tool name,
+  selected and redacted arguments, working directory and session ID to the local agent, which shows an approval card on
+  the paired phone. Prompt text, conversation transcripts, environment variables and tool results are not sent. If the
+  phone or agent is unavailable, VS Code keeps its ordinary permission flow; an unanswered request already shown on
+  the phone is denied when it times out. Remove the `preToolUse` hook or disable *Ask on the phone* to stop forwarding
+  tool calls. See [COPILOT-VSCODE.md](docs/COPILOT-VSCODE.md).
 - **ADB over Wi-Fi** (Settings › Phone connection › Wi-Fi ADB, Android 11 or later): the agent runs `adb pair` or
   `adb connect` with the IP address and port you enter (an address on your network or Tailscale; host names and internet
   addresses are refused), and adb then talks to the phone's Wireless debugging port. The six-digit pairing code goes to

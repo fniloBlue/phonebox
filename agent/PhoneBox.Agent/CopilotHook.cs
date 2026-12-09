@@ -33,9 +33,10 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
     /// terminal and Copilot CLI ended it), and its card leaves the phone.</summary>
     internal int StaleAfterMs = 15_000;
 
-    private sealed class Entry(string id, string session, string tool, long createdAt, long expiresAt)
+    private sealed class Entry(string id, string session, string tool, string source, long createdAt, long expiresAt)
     {
         public readonly string Id = id, Session = session, Tool = tool;
+        public readonly string Source = source;
         public readonly long CreatedAt = createdAt, ExpiresAt = expiresAt;
         public readonly CancellationTokenSource Cts = new();
         public readonly object Gate = new();
@@ -66,6 +67,11 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
         id = id.ToLowerInvariant();
         var tool = (Str(body, "tool_name") ?? "").Trim();
         if (tool.Length is 0 or > 100) return (400, new { error = "tool_name is missing or too long" });
+        var source = Str(body, "source") switch
+        {
+            "github-copilot-vscode" => "Copilot (VS Code)",
+            _ => Source,
+        };
         var session = Str(body, "session_id") ?? "";
         var cwd = (Str(body, "cwd") ?? "").Trim();
         if (session.Length > 200 || cwd.Length > 1000) return (400, new { error = "session_id or cwd is too long" });
@@ -77,7 +83,7 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
 
         var now = Now();
         // the deadline is this agent's clock, never the bridge's
-        var entry = new Entry(id, session, tool, now, now + timeout * 1000L);
+        var entry = new Entry(id, session, tool, source, now, now + timeout * 1000L);
         // one gate for the duplicate check, the pending limit and the insert, so concurrent calls cannot pass the limit together
         lock (_createGate)
         {
@@ -138,11 +144,11 @@ public sealed class CopilotApprovals(ConfigStore cfg, ApprovalStore approvals, S
             var c = cfg.Get().Claude;
             // "skipped" is not an approval: the bridge prints nothing and Copilot CLI asks in its own window, as the other
             // agents do when the phone is off, away or the user is at the computer
-            if (!c.PhoneApprovals) { approvals.Skipped(Source, "Ask on the phone is off"); Finish(e, "skipped", null, "disabled"); return; }
-            if (c.OnlyWhenAway && Idle.Seconds() < 60) { approvals.Skipped(Source, "the computer is in use (Only when I am away)"); Finish(e, "skipped", null, "computer_in_use"); return; }
-            if (!ApprovalStore.PhoneConnected) { approvals.Skipped(Source, "the phone is not connected"); Finish(e, "skipped", null, "no_phone"); return; }
+            if (!c.PhoneApprovals) { approvals.Skipped(e.Source, "Ask on the phone is off"); Finish(e, "skipped", null, "disabled"); return; }
+            if (c.OnlyWhenAway && Idle.Seconds() < 60) { approvals.Skipped(e.Source, "the computer is in use (Only when I am away)"); Finish(e, "skipped", null, "computer_in_use"); return; }
+            if (!ApprovalStore.PhoneConnected) { approvals.Skipped(e.Source, "the phone is not connected"); Finish(e, "skipped", null, "no_phone"); return; }
 
-            var ask = ClaudeHook.DecideAsync(request, cfg, approvals, sessions, e.Cts.Token, Source, null, false, timeoutSec);
+            var ask = ClaudeHook.DecideAsync(request, cfg, approvals, sessions, e.Cts.Token, e.Source, null, false, timeoutSec);
             while (!ask.IsCompleted)
             {
                 await Task.WhenAny(ask, Task.Delay(500));
