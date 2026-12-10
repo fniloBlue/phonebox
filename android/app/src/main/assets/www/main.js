@@ -3204,7 +3204,7 @@ export function openOverview() {
   const oc = $('ovConn');
   oc.hidden = PREVIEW || !bridge?.connectionSettings;
   oc.replaceChildren(icon('wifi', 'm'), t('status.wiFi'));
-  // several paired computers: switch between them here (a USB cable always wins)
+  // Several paired computers: the chosen computer stays selected even while another is connected over USB.
   const pcs = pairedPcs();
   $('ovPcs').replaceChildren(...(pcs.length > 1 ? pcs.map((pc) => {
     const b = h('button', 'ov-pc' + (pc.active ? ' on' : ''), icon('monitor', 'm'), pc.name || t('panel.computer'));

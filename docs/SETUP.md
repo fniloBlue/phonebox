@@ -340,8 +340,8 @@ Then pair the phone in one of two ways:
 
 Either way the phone gets the PC's addresses, a secret key and the fingerprint of the agent's self-signed TLS
 certificate, and trusts only that certificate. With USB, when the cable is unplugged it switches to
-`https://<pc>:8766` automatically and back to USB when it is plugged in again; the status line shows which one it
-uses.
+`https://<pc>:8766` automatically and back to USB when that computer is selected and plugged in again; the status
+line shows which one it uses.
 
 - The phone and the PC need to be on the same network. If they are not (separate Wi-Fi networks, another
   building…), install [Tailscale](https://tailscale.com) on both: the agent offers its Tailscale address too.
@@ -349,7 +349,8 @@ uses.
 - The screen stays on, so the phone still needs a charger — just not necessarily the PC.
 
 With several computers (each paired once over USB), the page overview on the phone lists them and switches between
-them over Wi-Fi.
+them over Wi-Fi. The selected computer remains active even if the phone is plugged into another computer over USB;
+if it cannot be reached, PhoneBox does not silently send its actions to the USB computer.
 
 ## Updates
 

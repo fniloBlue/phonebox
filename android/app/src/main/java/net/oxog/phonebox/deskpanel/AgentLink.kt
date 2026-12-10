@@ -33,7 +33,7 @@ import javax.net.ssl.X509TrustManager
  *    trusted (pinning), and every request carries the token.
  *
  * The phone remembers every computer it was paired with; one is active over Wi-Fi (the one last plugged in, or the one
- * picked in the panel's page overview). A USB cable always wins: the plugged-in computer is used and becomes active.
+ * picked in the panel's page overview). USB is used only when it leads to the selected computer, or none is paired.
  */
 class AgentLink(private val context: Context) {
 
@@ -350,7 +350,7 @@ class AgentLink(private val context: Context) {
         fun resume(computer: String) = resumeFor(computer)?.let { mapOf("Last-Event-ID" to it) } ?: emptyMap()
         val wifiPc = activePc()
         var usbRefusal: Stream? = null
-        UsbKey.pin(context)?.let { pin ->
+        UsbKey.pin(context)?.takeIf { usbMatchesSelection(wifiPc?.id, it) }?.let { pin ->
             usb("GET", path, readTimeoutMs, null, null, resume(pin), pin)?.let { reply ->
                 val attempt = Stream(Route.USB, reply, pin)
                 if (reply.code == 200 || path != "/api/bridge/stream" || wifiPc == null || wifiPc.id == pin) {
@@ -405,12 +405,16 @@ class AgentLink(private val context: Context) {
             return sendBridgeClipboard(pathAndQuery, body, contentType)
         // USB is tried first; a tunnel that accepts and then stalls must leave the Wi-Fi attempt time to answer inside
         // the panel's deadline, so USB gets that deadline minus the usual 4 s (never less than 4 s itself)
-        usb(method, pathAndQuery, usbReadTimeout(readTimeoutMs), body, contentType)?.let {
+        val selected = activePc()
+        val pin = UsbKey.pin(context)
+        // Still discover a newly attached USB host, without changing the user's selection.
+        if (pin != null && !usbMatchesSelection(selected?.id, pin)) maybePair()
+        if (usbMatchesSelection(selected?.id, pin)) usb(method, pathAndQuery, usbReadTimeout(readTimeoutMs), body, contentType, pin = pin)?.let {
             route = Route.USB
             maybePair()
             return it
         }
-        wifi(method, pathAndQuery, readTimeoutMs, body, contentType)?.let {
+        wifi(method, pathAndQuery, readTimeoutMs, body, contentType, target = selected)?.let {
             route = Route.WIFI
             maybeRefreshMacs()
             return it
@@ -422,7 +426,7 @@ class AgentLink(private val context: Context) {
     private fun sendBridgeClipboard(path: String, body: ByteArray?, contentType: String?): Reply {
         val usbPin = UsbKey.pin(context)
         val paired = activePc()
-        val wired = usbPin?.let { usb("POST", path, 4000, body, contentType, pin = it) }
+        val wired = usbPin?.takeIf { usbMatchesSelection(paired?.id, it) }?.let { usb("POST", path, 4000, body, contentType, pin = it) }
         if (wired != null && (paired == null || paired.id == usbPin || !BridgeClip.canFallBackFromUsb(wired.code))) {
             route = Route.USB
             return wired
@@ -804,7 +808,7 @@ class AgentLink(private val context: Context) {
         val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         val name = j.optString("pc")
         if (j.optBoolean("enabled")) {
-            // add or refresh this computer and make it the active one
+            // Refresh this pairing without overriding a selection made while this request was in flight.
             val hosts = j.getJSONArray("hosts")
             val fingerprint = j.getString("fingerprint")
             val reportedMacs = WakePacket.macsFrom(j.optJSONArray("macs"))
@@ -813,7 +817,9 @@ class AgentLink(private val context: Context) {
                     // an older agent sends no list: keep the MACs already stored instead of forgetting them
                     val pc = Pc(fingerprint, name, (0 until hosts.length()).map { hosts.getString(it) }, j.getInt("port"), j.getString("token"),
                         reportedMacs ?: pcs.firstOrNull { it.id == fingerprint }?.macs ?: emptyList())
-                    savePcs(pcs.filter { it.id != pc.id && !(name.isNotEmpty() && it.name == name) } + pc, pc.id)
+                    val remaining = pcs.filter { it.id != pc.id && !(name.isNotEmpty() && it.name == name) }
+                    val selected = activeId?.takeIf { id -> id == pc.id || remaining.any { it.id == id } } ?: pc.id
+                    savePcs(remaining + pc, selected)
                 }
             }
         } else if (name.isNotEmpty()) {
@@ -1016,6 +1022,9 @@ class AgentLink(private val context: Context) {
         const val STREAM_READ_TIMEOUT = 8000
         /** A request without a deadline of its own: most answers take milliseconds. */
         const val REQUEST_READ_TIMEOUT = 4000
+        /** Never send a selected computer's requests to a different USB host. */
+        internal fun usbMatchesSelection(selectedId: String?, usbPin: String?): Boolean =
+            usbPin != null && (selectedId == null || selectedId.equals(usbPin, ignoreCase = true))
         /** The longest wait a panel request can ask for (see [panelReadTimeout]). */
         const val MAX_REQUEST_READ_TIMEOUT = 20_000
 
