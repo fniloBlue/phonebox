@@ -3,6 +3,7 @@
 Uses only the Python standard library: python3 tools/test-copilot-bridge.py
 """
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -206,6 +207,46 @@ class ApproveTests(unittest.TestCase):
             with self.assertRaises(bridge.Expired):
                 bridge.wait_for_decision(None, req, bridge.time.monotonic() - 1, 0.2)
 
+
+class VsCodeQuestionTests(unittest.TestCase):
+    def run_observer(self, event, popen):
+        class HookStdin:
+            buffer = io.BytesIO(json.dumps(event).encode())
+
+            def isatty(self):
+                return False
+
+        output = io.StringIO()
+        with mock.patch.object(bridge.sys, "stdin", HookStdin()), mock.patch.object(bridge.sys, "stdout", output), \
+             mock.patch.object(bridge.subprocess, "Popen", popen):
+            code = bridge.question_vscode()
+        return code, output.getvalue()
+
+    def test_ask_user_starts_a_detached_generic_alert_and_returns_no_decision(self):
+        popen = mock.Mock()
+        event = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                 "tool_input": {"question": "private question", "choices": ["yes", "no"]}}
+        code, output = self.run_observer(event, popen)
+        self.assertEqual(code, 0)
+        self.assertEqual(output, "{}\n")
+        command = popen.call_args.args[0]
+        self.assertEqual(command[-2:], ["attention-vscode", "--notify"])
+        self.assertNotIn("private question", " ".join(command))
+        self.assertNotIn("tool_input", " ".join(command))
+        self.assertEqual(popen.call_args.kwargs["stdin"], bridge.subprocess.DEVNULL)
+
+    def test_unrelated_or_malformed_hook_events_do_not_spawn_a_notification(self):
+        for event in ({"tool_name": "bash"}, ["not", "an", "event"]):
+            popen = mock.Mock()
+            code, output = self.run_observer(event, popen)
+            self.assertEqual(code, 0)
+            self.assertEqual(output, "{}\n")
+            popen.assert_not_called()
+
+    def test_notification_launcher_failure_still_falls_through(self):
+        event = {"toolName": "ask_user", "toolInput": {"question": "private"}}
+        code, output = self.run_observer(event, mock.Mock(side_effect=OSError("cannot start")))
+        self.assertEqual((code, output), (0, "{}\n"))
 
 class RedactionTests(unittest.TestCase):
     def redact(self, text):

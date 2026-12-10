@@ -1,15 +1,17 @@
 # GitHub Copilot in VS Code
 
-PhoneBox mirrors Copilot session status and alerts your paired phone for configured permission or elicitation events.
-VS Code remains the only authority for tool permissions; PhoneBox does not gate tool calls. Optional reply cards can be
-enabled separately, but are off by default because a finished turn does not require user action.
+PhoneBox mirrors Copilot session status and can alert your paired phone when Copilot asks a question through the
+`AskUserQuestion` tool. VS Code remains the only authority for tool permissions; PhoneBox does not gate tool calls.
+Optional reply cards can be enabled separately, but are off by default because a finished turn does not require user
+action.
 
 ## What to expect
 
-The user-scoped hook configuration below does not include `preToolUse`, so it cannot pause or approve commands, edits, or
-other tools. VS Code's selected permission mode (for example **Allow all**) controls those actions. The `notification`
-hook asks PhoneBox to alert on VS Code `permission_prompt` and `elicitation_dialog` events. Whether every kind of
-interactive question, including scope decisions, emits one of these events still needs verification.
+The question alert uses a `PreToolUse` observer for `AskUserQuestion`. It starts a detached notification helper and
+returns `{}` immediately: it does not send a permission decision, alter tool arguments, wait for PhoneBox, or forward
+the question and choices. Answer in VS Code. VS Code's selected permission mode (for example **Allow all**) still
+controls tool permissions. The Copilot `notification` hook is documented for CLI notifications, not as a VS Code
+Copilot event, so it is not used here.
 
 If PhoneBox is unavailable or the phone is disconnected, VS Code still controls and continues its normal permission
 flow. PhoneBox notifications do not change the tool decision.
@@ -35,17 +37,25 @@ harness. Keep any existing hooks in other files; applicable hooks are combined. 
     "userPromptSubmitted": [
       { "type": "command", "command": "python3 ~/.copilot/hooks/phonebox-bridge.py working-vscode", "timeoutSec": 5 }
     ],
-    "notification": [
-      { "type": "command", "matcher": "permission_prompt|elicitation_dialog",
-        "command": "python3 ~/.copilot/hooks/phonebox-bridge.py attention-vscode --notify", "timeoutSec": 5 }
+    "PreToolUse": [
+      { "type": "command", "matcher": "AskUserQuestion",
+        "bash": "python3 \"$HOME/.copilot/hooks/phonebox-bridge.py\" question-vscode >/dev/null 2>&1 || true",
+        "powershell": "python \"$env:USERPROFILE\\.copilot\\hooks\\phonebox-bridge.py\" question-vscode *> $null; exit 0",
+        "timeoutSec": 1 }
     ]
   }
 }
 ```
 
-The `userPromptSubmitted` hook updates status in PhoneBox. The `notification` hook alerts only on the configured
-permission/elicitation events; it does not decide or approve a tool call. Prompts, conversation transcripts, and tool
-results are not sent to PhoneBox by these hooks.
+The `userPromptSubmitted` hook updates status in PhoneBox. The `PreToolUse` observer only matches `AskUserQuestion`;
+the bridge checks the event name and sends a generic alert without forwarding the event payload. Both shell wrappers
+fall through successfully if the helper is unavailable, and the one-second timeout is fail-open. It does not decide or
+approve a tool call. Prompts, conversation transcripts, question text, choices, and tool results are not sent to
+PhoneBox by these hooks.
+
+This alert works only when Copilot represents the interaction as an `AskUserQuestion` tool call. Scope-decision or
+other VS Code dialogs that use a separate UI channel do not necessarily emit that event; verify the event in the
+installed Copilot version before relying on it.
 
 ### Optional phone replies
 

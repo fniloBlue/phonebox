@@ -5,7 +5,7 @@ phone reply back to Copilot through the webhook API. See docs/COPILOT-CLI.md and
 
     copilot-cli-bridge.py working|finished|attention [--notify] [--check]
     copilot-cli-bridge.py working-vscode|finished-vscode|attention-vscode [--notify] [--check]
-    copilot-cli-bridge.py approve|approve-vscode|reply-vscode
+    copilot-cli-bridge.py approve|approve-vscode|reply-vscode|question-vscode
 
     --notify   also show a notification on the phone
     --check    for trying it by hand: report what happened and exit 1 on failure (hooks stay silent and exit 0)
@@ -18,6 +18,10 @@ PhoneBox, waits for Approve or Decline on the phone and prints Copilot CLI's dec
 is not a verified approval (a decline, the deadline, PhoneBox out of reach, an answer it cannot read) prints deny; it
 never waits past the deadline. When PhoneBox says it has no phone to ask (or Ask on the phone is off), it prints nothing
 and Copilot CLI asks in its own prompt. Prompts, transcripts, environment variables and tool output are never sent.
+
+question-vscode is an informational, fire-and-forget observer for VS Code Copilot's AskUserQuestion tool. It returns
+an empty hook result immediately and never sends the question, choices, or a permission decision to PhoneBox; the user
+answers in VS Code.
 
 Only the Python standard library is used.
 
@@ -36,7 +40,7 @@ Settings of approve:
     PHONEBOX_APPROVAL_PUSH          true (default) also shows a notification on the phone
     PHONEBOX_APPROVAL_REDACT        a regular expression; whatever it matches in the command or paths is hidden too
 """
-import hashlib, hmac, http.client, ipaddress, json, os, re, signal, ssl, sys, time, uuid
+import hashlib, hmac, http.client, ipaddress, json, os, re, signal, ssl, subprocess, sys, time, uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -396,6 +400,42 @@ def approve_vscode():
     return {}
 
 
+def is_vscode_question_event(event):
+    """Whether Copilot is invoking its user-question tool (camelCase or VS Code payload)."""
+    if not isinstance(event, dict):
+        return False
+    name = event.get("tool_name") or event.get("toolName")
+    return isinstance(name, str) and name.casefold() in ("ask_user", "askuserquestion")
+
+
+def question_vscode():
+    """Fire-and-forget a generic PhoneBox alert for ask-user; never return a permission decision."""
+    try:
+        raw = sys.stdin.buffer.read(64 * 1024 + 1) if sys.stdin is not None and not sys.stdin.isatty() else b"{}"
+        if len(raw) > 64 * 1024:
+            raw = b"{}"
+        event = json.loads(raw.decode("utf-8-sig"))
+        if is_vscode_question_event(event):
+            command = [sys.executable, os.path.abspath(__file__), "attention-vscode", "--notify"]
+            options = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+                "close_fds": True,
+            }
+            if os.name == "nt":
+                options["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            else:
+                options["start_new_session"] = True
+            subprocess.Popen(command, **options)
+    except (OSError, ValueError, http.client.HTTPException):
+        # A broken or unavailable notification helper must not deny Copilot's AskUserQuestion tool.
+        pass
+    sys.stdout.write("{}\n")
+    return 0
+
+
 def is_subagent_event(event):
     """Copilot can run agent-scoped stop hooks for subagents as they finish."""
     if not isinstance(event, dict):
@@ -444,6 +484,8 @@ def main(argv):
         return 0
     if argv == ["reply-vscode"]:
         return reply_vscode()
+    if argv == ["question-vscode"]:
+        return question_vscode()
     vscode = any(a.endswith("-vscode") for a in argv if not a.startswith("--"))
     args = [a[:-7] if a.endswith("-vscode") else a for a in argv if a not in ("--notify", "--check")]
     check, notify = "--check" in argv, "--notify" in argv

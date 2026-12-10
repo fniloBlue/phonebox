@@ -13,7 +13,22 @@ does not create or publish a GitHub issue.
   it should send a clear alert that the decision must be answered in VS Code.
 - **Actual:** The blocking scope decision appeared in VS Code, but no corresponding PhoneBox message was observed.
 - **Impact:** A user away from the Mac may not know Copilot is waiting, so the session stalls.
-- **Root cause:** Not yet confirmed. The current PhoneBox hook configuration listens for permission and elicitation
-  notifications; verify whether this VS Code scope decision emits a supported hook event or uses a separate interaction
-  channel before choosing an implementation.
+- **Investigation (2026-12-09):** The current official VS Code Copilot hook event list does not include `notification`;
+  it lists session lifecycle, prompt, tool, compaction, subagent, and stop events. GitHub's hook reference marks the
+  `notification` event (including `permission_prompt` and `elicitation_dialog`) as Copilot CLI-only. The VS Code setup
+  documentation points to that reference for event inputs, but sharing a hook format does not make every CLI event
+  available in VS Code.
+- **Root cause:** The configured `notification` hook is not a supported VS Code Copilot event in the published event
+  list, which likely explains why PhoneBox received no card. The scope-decision prompt also has no documented dedicated
+  event or structured choice payload. This does not prove that no internal VS Code diagnostic exists; confirming what
+  the exact installed Mac/Copilot version emits still requires a runtime trace there.
+- **Next step:** Verify that the exact scope-decision prompt maps to `AskUserQuestion` in the installed runtime. Keep
+  the integration informational and leave permission control to VS Code. Do not relay a decision; if the prompt uses a
+  separate UI channel, document the limitation and look for a supported VS Code event/API.
+- **Implementation follow-up:** VS Code documents `PreToolUse` for observing tool calls. The bridge now has an
+  opt-in `PreToolUse` observer matched only to `AskUserQuestion`; it launches a detached generic PhoneBox alert,
+  returns `{}`, and sends no question, choices, arguments, or permission decision. The user answers in VS Code. This
+  avoids a PhoneBox approval gate, but the captured scope-decision prompt has not yet been verified as an
+  `AskUserQuestion` call on its installed VS Code/Copilot version. If it uses a separate UI channel, this hook will
+  not see it and a supported VS Code event/API will still be needed.
 - **Safety note:** The choices shown in the prompt are evidence for this report, not authorization to select or submit one.
