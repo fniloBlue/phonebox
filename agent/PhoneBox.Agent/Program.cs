@@ -1145,6 +1145,13 @@ app.MapPost("/api/phone/battery", (HttpRequest request, int level, bool plugged,
     PhoneRegistry.SetViewport(request.Headers["X-PhoneBox-Device"].ToString(), viewWidth, viewHeight);
     return Results.Ok();
 });
+// A user tap in the Android panel shares the phone's current position to set this PC's weather location.
+app.MapPost("/api/phone/location", (HttpRequest request, double lat, double lon, string city, ConfigStore cfg) =>
+{
+    if (!request.Headers.ContainsKey("X-PhoneBox-App")) return Results.Forbid();
+    var error = cfg.SetWeatherLocation(lat, lon, city);
+    return error is null ? Results.Ok(new { ok = true }) : Results.BadRequest(new { error });
+});
 app.MapGet("/api/charge", (ChargeGuard guard) => Results.Json(guard.Status()));
 app.MapPost("/api/charge/test", async (string action, ChargeGuard guard, ConfigStore cfg) =>
 {

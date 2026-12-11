@@ -1318,6 +1318,22 @@ public sealed partial class ConfigStore(string path)
     /// </summary>
     public string? Save(string json, long? expectedVersion = null) => Save(json, expectedVersion, out _);
 
+    /// <summary>Updates only the weather location from the paired phone, without overwriting concurrent settings edits.</summary>
+    public string? SetWeatherLocation(double lat, double lon, string city)
+    {
+        if (!double.IsFinite(lat) || lat is < -90 or > 90 || !double.IsFinite(lon) || lon is < -180 or > 180)
+            return "Invalid weather location";
+        if (string.IsNullOrWhiteSpace(city) || city.Length > 120) return "Invalid weather location name";
+        lock (_lock)
+        {
+            var config = Get(force: true);
+            config.Weather.Lat = lat;
+            config.Weather.Lon = lon;
+            config.Weather.City = city.Trim();
+            return Save(JsonSerializer.Serialize(config, WriteOpts));
+        }
+    }
+
     /// <summary>Same as <see cref="Save(string, long?)"/>, and reports the version it wrote while it still holds the lock.</summary>
     public string? Save(string json, long? expectedVersion, out long savedVersion)
     {

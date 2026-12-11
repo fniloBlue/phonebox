@@ -13,6 +13,12 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.Uri
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -39,6 +45,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Button
 import android.widget.Toast
 import android.webkit.JavascriptInterface
 import android.webkit.ConsoleMessage
@@ -52,6 +59,8 @@ import android.webkit.RenderProcessGoneDetail
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
@@ -86,6 +95,12 @@ class MainActivity : Activity(), SensorEventListener {
     @Volatile private var destroyed = false
     private val dictation by lazy { Dictation(this) { script -> if (!destroyed) web.evaluateJavascript(script, null) } }
     private lateinit var link: AgentLink
+    private var pendingWeatherLocationPc: String? = null
+    private var activeWeatherLocationPc: String? = null
+    private var weatherLocationManager: LocationManager? = null
+    private var weatherLocationListener: LocationListener? = null
+    private var weatherLocationTimeout: Runnable? = null
+    private var bestWeatherLocation: Location? = null
     private lateinit var stream: AgentStream
     @Volatile private var resumed = false
     @Volatile private var volumeKeysFlipPages = true
@@ -666,6 +681,10 @@ class MainActivity : Activity(), SensorEventListener {
                 text = context.getString(R.string.conn_auto_hint)
                 alpha = 0.7f
             })
+            addView(Button(this@MainActivity).apply {
+                text = context.getString(R.string.conn_weather_location)
+                setOnClickListener { requestPhoneWeatherLocation(info.id) }
+            })
         }
         val reconnect = { stream.stop(); if (resumed) stream.start() }
         AlertDialog.Builder(this)
@@ -693,6 +712,109 @@ class MainActivity : Activity(), SensorEventListener {
             .show()
             .pairingButtons(context)
             .also { it.getButton(AlertDialog.BUTTON_NEUTRAL)?.isAllCaps = false }
+    }
+
+    /** Shares one fresh phone location only after the user taps the button in this paired computer's connection dialog. */
+    private fun requestPhoneWeatherLocation(pcId: String) {
+        val fine = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            pendingWeatherLocationPc = pcId
+            ActivityCompat.requestPermissions(this,
+                arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), WEATHER_LOCATION_PERMISSION_REQUEST)
+            return
+        }
+        beginPhoneWeatherLocation(pcId)
+    }
+
+    @Suppress("MissingPermission")
+    private fun beginPhoneWeatherLocation(pcId: String) {
+        val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+        val fine = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val providers = buildList {
+            if (fine && manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) add(LocationManager.GPS_PROVIDER)
+            if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) add(LocationManager.NETWORK_PROVIDER)
+        }
+        if (providers.isEmpty()) {
+            Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        cancelPhoneWeatherLocation()
+        activeWeatherLocationPc = pcId
+        bestWeatherLocation = null
+        weatherLocationManager = manager
+        Toast.makeText(this, R.string.conn_weather_locating, Toast.LENGTH_SHORT).show()
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val old = bestWeatherLocation
+                if (old == null || location.accuracy < old.accuracy) bestWeatherLocation = location
+                if (location.accuracy <= 75f) finishPhoneWeatherLocation()
+            }
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            @Deprecated("Deprecated by Android") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        weatherLocationListener = listener
+        try {
+            providers.forEach { manager.requestLocationUpdates(it, 1_000L, 0f, listener, Looper.getMainLooper()) }
+            val timeout = Runnable { finishPhoneWeatherLocation() }
+            weatherLocationTimeout = timeout
+            Handler(Looper.getMainLooper()).postDelayed(timeout, 20_000L)
+        } catch (_: SecurityException) {
+            cancelPhoneWeatherLocation()
+            Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+        } catch (_: IllegalArgumentException) {
+            cancelPhoneWeatherLocation()
+            Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun cancelPhoneWeatherLocation() {
+        weatherLocationTimeout?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        weatherLocationTimeout = null
+        weatherLocationListener?.let { listener -> runCatching { weatherLocationManager?.removeUpdates(listener) } }
+        weatherLocationListener = null
+        weatherLocationManager = null
+    }
+
+    private fun finishPhoneWeatherLocation() {
+        val location = bestWeatherLocation
+        val pcId = activeWeatherLocationPc
+        cancelPhoneWeatherLocation()
+        bestWeatherLocation = null
+        activeWeatherLocationPc = null
+        if (location == null || pcId == null) {
+            Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            val address = runCatching {
+                @Suppress("DEPRECATION")
+                Geocoder(this, Locale.getDefault()).getFromLocation(location.latitude, location.longitude, 1)?.firstOrNull()
+            }.getOrNull()
+            val city = weatherPlaceName(address, location)
+            val path = Uri.parse("/api/phone/location").buildUpon()
+                .appendQueryParameter("lat", location.latitude.toString())
+                .appendQueryParameter("lon", location.longitude.toString())
+                .appendQueryParameter("city", city).build().toString()
+            val reply = if (link.connectionInfo()?.id == pcId) runCatching { link.request("POST", path, 8_000) }.getOrNull() else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (reply?.code in 200..299)
+                    Toast.makeText(this, getString(R.string.conn_weather_saved, city), Toast.LENGTH_LONG).show()
+                else Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun weatherPlaceName(address: Address?, location: Location): String {
+        val locality = address?.locality?.takeIf { it.isNotBlank() }
+            ?: address?.subAdminArea?.takeIf { it.isNotBlank() }
+            ?: address?.adminArea?.takeIf { it.isNotBlank() }
+        val country = address?.countryName?.takeIf { it.isNotBlank() }
+        return listOfNotNull(locality, country).distinct().joinToString(", ").ifBlank {
+            String.format(Locale.US, "%.4f, %.4f", location.latitude, location.longitude)
+        }.take(120)
     }
 
     private fun pair(pairing: AgentLink.PairLink, context: Context) {
@@ -918,6 +1040,13 @@ class MainActivity : Activity(), SensorEventListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == Dictation.PERMISSION_REQUEST)
             dictation.onPermission(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        if (requestCode == WEATHER_LOCATION_PERMISSION_REQUEST) {
+            val allowed = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            val pc = pendingWeatherLocationPc
+            pendingWeatherLocationPc = null
+            if (allowed && pc != null) beginPhoneWeatherLocation(pc)
+            else Toast.makeText(this, R.string.conn_weather_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pushPhoneMedia(json: String) {
@@ -1461,6 +1590,7 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     companion object {
+        private const val WEATHER_LOCATION_PERMISSION_REQUEST = 0x5042
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val PANEL_ORIGIN = "http://$ASSET_HOST"
         private const val STORAGE_MOVED = "storage-moved-to-http"
