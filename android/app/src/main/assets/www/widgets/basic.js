@@ -1,4 +1,4 @@
-import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
+import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, setMediaChoice, swapOn, swapPhone, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, fpsChartMax, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, media, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, wxText, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState } from './controls.js';
@@ -111,6 +111,149 @@ W.clock = {
     };
   },
 };
+
+const WX_SVG = 'http://www.w3.org/2000/svg';
+
+function wxSvg(tag, attrs = {}) {
+  const node = document.createElementNS(WX_SVG, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  return node;
+}
+
+function wxHourlyChart(hours, nowHour) {
+  const svg = wxSvg('svg', { viewBox: '0 0 1000 260', preserveAspectRatio: 'none', role: 'img', 'aria-label': tp('Hourly temperature and precipitation') });
+  const values = hours.map((hour) => Number(hour.temperature_2m)).filter(Number.isFinite);
+  if (!values.length) return svg;
+  const min = Math.floor(Math.min(...values) - 1), max = Math.ceil(Math.max(...values) + 1), range = Math.max(2, max - min);
+  const left = 28, right = 990, top = 20, lineBottom = 180, rainBase = 224;
+  const x = (i) => hours.length < 2 ? (left + right) / 2 : left + i * (right - left) / (hours.length - 1);
+  const y = (value) => top + (max - value) / range * (lineBottom - top);
+  const defs = wxSvg('defs');
+  const gradient = wxSvg('linearGradient', { id: 'wx-temp-gradient', x1: '0', x2: '0', y1: '0', y2: '1' });
+  gradient.append(wxSvg('stop', { offset: '0%', 'stop-color': '#a3e635', 'stop-opacity': '.25' }),
+    wxSvg('stop', { offset: '100%', 'stop-color': '#a3e635', 'stop-opacity': '0' }));
+  defs.append(gradient); svg.append(defs);
+  for (let i = 0; i <= 2; i++) {
+    const gy = top + i * (lineBottom - top) / 2;
+    svg.append(wxSvg('line', { x1: left, x2: right, y1: gy, y2: gy, stroke: 'rgba(255,255,255,.11)', 'stroke-width': 1 }));
+    const label = wxSvg('text', { x: 2, y: gy + 4, fill: 'rgba(226,232,240,.55)', 'font-size': 12 });
+    label.textContent = `${Math.round(max - i * range / 2)}°`; svg.append(label);
+  }
+  const barWidth = Math.min(20, Math.max(6, (right - left) / hours.length * .42));
+  hours.forEach((hour, i) => {
+    const probability = Number(hour.precipitation_probability);
+    if (!Number.isFinite(probability) || probability <= 0) return;
+    const barHeight = probability * .34;
+    svg.append(wxSvg('rect', { x: x(i) - barWidth / 2, y: rainBase - barHeight, width: barWidth, height: barHeight,
+      rx: Math.min(4, barWidth / 2), fill: '#38bdf8', opacity: '.76' }));
+    if (i % 3 === 0 || i === hours.length - 1) {
+      const label = wxSvg('text', { x: x(i), y: 250, fill: '#7dd3fc', 'font-size': 11, 'text-anchor': 'middle' });
+      label.textContent = `${Math.round(probability)}%`; svg.append(label);
+    }
+  });
+  const points = hours.map((hour, i) => Number.isFinite(Number(hour.temperature_2m)) ? [x(i), y(Number(hour.temperature_2m))] : null).filter(Boolean);
+  if (points.length) {
+    const path = points.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+    const area = `${path} L${points[points.length - 1][0].toFixed(1)},${lineBottom} L${points[0][0].toFixed(1)},${lineBottom} Z`;
+    svg.append(wxSvg('path', { d: area, fill: 'url(#wx-temp-gradient)' }));
+    svg.append(wxSvg('path', { d: path, fill: 'none', stroke: '#a3e635', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    points.forEach(([px, py], i) => {
+      svg.append(wxSvg('circle', { cx: px, cy: py, r: 3.5, fill: '#b7ef5b', stroke: '#101312', 'stroke-width': 2 }));
+      if (i % 3 === 0 || i === points.length - 1) {
+        const label = wxSvg('text', { x: px, y: py - 9, fill: '#e5f6c6', 'font-size': 12, 'font-weight': 600, 'text-anchor': 'middle' });
+        label.textContent = `${Math.round(Number(hours[i].temperature_2m))}°`; svg.append(label);
+      }
+    });
+  }
+  const current = hours.findIndex((hour) => hour.time?.slice(11, 13) === nowHour);
+  if (current >= 0) svg.append(wxSvg('line', { x1: x(current), x2: x(current), y1: top, y2: rainBase, stroke: '#a3e635', 'stroke-width': 1.5, 'stroke-dasharray': '4 5', opacity: '.65', 'vector-effect': 'non-scaling-stroke' }));
+  return svg;
+}
+
+function openWeatherPanel() {
+  if (PREVIEW || document.querySelector('.wx-fullscreen')) return;
+  const overlay = h('div', 'wx-fullscreen');
+  const surface = h('section', 'wx-fullscreen-surface');
+  surface.setAttribute('role', 'dialog'); surface.setAttribute('aria-modal', 'true'); surface.setAttribute('aria-label', tp('Weather forecast'));
+  const heading = h('div', 'wx-full-heading');
+  const title = h('div', 'wx-full-title');
+  const close = h('button', 'wx-full-close', icon('x'));
+  close.type = 'button'; close.setAttribute('aria-label', tp('Close')); close.addEventListener('click', dismiss);
+  heading.append(title, close);
+  const body = h('div', 'wx-full-body');
+  surface.append(heading, body); overlay.append(surface); document.body.append(overlay);
+
+  function dismiss() {
+    if (!overlay.isConnected) return false;
+    clearInterval(timer); window.removeEventListener('phonebox-weather', render);
+    if (window.__phoneboxWeatherClose === dismiss) window.__phoneboxWeatherClose = null;
+    overlay.remove(); return true;
+  }
+  window.__phoneboxWeatherClose = dismiss;
+  overlay.addEventListener('click', (event) => { if (event.target === overlay) dismiss(); });
+
+  function render() {
+    const forecast = D.weather;
+    const current = forecast?.current;
+    const hourly = forecast?.hourly;
+    const daily = forecast?.daily;
+    if (!current || !hourly?.time || !daily?.time) {
+      title.replaceChildren(h('span', 'wx-full-city', cfg.weather?.city || tp('Weather')));
+      body.className = 'wx-full-body wx-full-empty';
+      body.replaceChildren(h('div', 'empty', forecast === null ? t('w.loading') : t('w.weatherUnavailable')));
+      return;
+    }
+    const today = (current.time || hourly.time[0] || '').slice(0, 10);
+    const date = new Date(`${today}T12:00:00`);
+    title.replaceChildren(
+      h('span', 'wx-full-city', cfg.weather?.city || ''),
+      h('span', 'wx-full-date', date.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })));
+    const hours = hourly.time.map((time, i) => time.startsWith(today) ? {
+      time, temperature_2m: hourly.temperature_2m?.[i], weather_code: hourly.weather_code?.[i],
+      precipitation_probability: hourly.precipitation_probability?.[i], is_day: hourly.is_day?.[i],
+    } : null).filter(Boolean);
+    const nowHour = (current.time || '').slice(11, 13);
+    const weatherLabel = wxText(current.weather_code);
+    const actual = h('div', 'wx-full-now',
+      emo(wxIcon(current.weather_code, current.is_day), 'wx-full-now-icon'),
+      h('strong', 'wx-full-now-temp', `${wxDeg(current.temperature_2m)}°`),
+      h('span', 'wx-full-now-desc', weatherLabel),
+      Number.isFinite(current.apparent_temperature) ? h('span', 'wx-full-feels', `${tp('Feels like')} ${wxDeg(current.apparent_temperature)}°`) : null);
+    const hourTrack = h('div', 'wx-hour-track', ...hours.map((hour) => {
+      const hourDate = new Date(hour.time);
+      const isNow = hour.time.slice(11, 13) === nowHour;
+      const tick = h('div', `wx-hour${isNow ? ' now' : ''}`,
+        h('span', 'wx-hour-time', hourDate.toLocaleTimeString(LOCALE, { hour: 'numeric', hour12: hour12() })),
+        emo(wxIcon(hour.weather_code, hour.is_day), 'wx-hour-icon'));
+      return tick;
+    }));
+    const graph = h('div', 'wx-full-graph', wxHourlyChart(hours, nowHour));
+    const top = h('section', 'wx-full-top', actual, hourTrack, graph);
+    const week = h('section', 'wx-full-week');
+    week.append(h('div', 'wx-week-heading', tp('7-day forecast')));
+    const days = h('div', 'wx-week-days');
+    const count = Math.min(7, daily.time.length);
+    for (let i = 0; i < count; i++) {
+      const day = new Date(`${daily.time[i]}T12:00:00`);
+      const probability = daily.precipitation_probability_max?.[i];
+      const card = h('div', 'wx-day-card',
+        h('span', 'wx-day-name', i === 0 ? t('time.today') : day.toLocaleDateString(LOCALE, { weekday: 'short' })),
+        emo(wxIcon(daily.weather_code?.[i], 1), 'wx-day-icon'),
+        h('span', 'wx-day-range', h('b', null, daily.temperature_2m_max?.[i] == null ? '—' : `${wxDeg(daily.temperature_2m_max[i])}°`),
+          h('span', null, daily.temperature_2m_min?.[i] == null ? '—' : `${wxDeg(daily.temperature_2m_min[i])}°`)),
+        h('span', 'wx-day-rain', Number.isFinite(probability) ? `💧 ${Math.round(probability)}%` : ' '));
+      days.append(card);
+    }
+    week.append(days);
+    body.className = 'wx-full-body'; body.replaceChildren(top, week);
+  }
+  render();
+  const timer = setInterval(render, 60_000);
+  window.addEventListener('phonebox-weather', render);
+  close.focus();
+}
+
+window.addEventListener('phonebox-open-weather', openWeatherPanel);
 
 W.weather = {
   needs: ['weather'],
@@ -546,7 +689,9 @@ W.stat = {
     const m = METRICS[o.metric] || METRICS.cpu;
     const floor = m.rate ? networkScaleFloor(o.netMinKBps) : 0;
     const ram = o.metric === 'ram';
+    if (o.metric === 'cpu') box.classList.add('stat-cpu');
     if (ram) box.classList.add('stat-ram');
+    if (o.metric === 'gpu') box.classList.add('stat-gpu');
     const c = color(m.color);
     box.style.setProperty('--c', c);
     const canvas = h('canvas');
@@ -564,8 +709,18 @@ W.stat = {
         val.textContent = v;
         unit.textContent = u;
         if (o.metric === 'swap') lbl.textContent = load == null ? tp(m.label) : `${tp(m.label)} (${Math.round(load)}%)`;
-        sub.replaceChildren(h('bdi', null, m.sub?.(s) || ' '));
-        chart(canvas, [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: Math.max(floor, m.max(s)) }]);
+        const subText = m.sub?.(s) || ' ';
+        if (o.metric === 'gpu' && Number.isFinite(s.pc?.activeFps) && s.pc.activeFps > 0) {
+          const [performance, hardware] = subText.split('\n');
+          const fpsText = `${Math.round(s.pc.activeFps)} FPS`;
+          const remainder = performance.startsWith(fpsText) ? performance.slice(fpsText.length) : '';
+          sub.replaceChildren(
+            h('span', 'gpu-detail-line', h('span', 'gpu-fps-value', fpsText), remainder),
+            hardware ? h('span', 'gpu-detail-line', hardware) : null);
+        } else sub.replaceChildren(h('bdi', null, subText));
+        const series = [{ data: hist[m.hist || o.metric] || hist.cpu, color: c, max: Math.max(floor, m.max(s)) }];
+        if (o.metric === 'gpu') series.push({ data: hist.fps, color: '#38bdf8', max: fpsChartMax(), lineOnly: true });
+        chart(canvas, series);
       },
     };
   },
@@ -666,10 +821,12 @@ W.chart = {
           }));
           head.lastChild.textContent = isNet && s.ping ? tpv('Ping {ms} · loss {loss}%', { ms: s.ping.ms != null ? Math.round(s.ping.ms) + ' ' + tp('ms') : '—', loss: s.ping.lossPct }) : '';
         }
-        chart(canvas, keys.map((k) => {
+        const series = keys.map((k) => {
           const m = METRICS[k];
           return { data: hist[m.hist || k], color: color(m.color), max: Math.max(m.rate ? floor : 0, m.max(s)) };
-        }), { grid: true });
+        });
+        if (keys.includes('gpu')) series.push({ data: hist.fps, color: '#38bdf8', max: fpsChartMax(), lineOnly: true });
+        chart(canvas, series, { grid: true });
       },
     };
   },
